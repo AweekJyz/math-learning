@@ -29,7 +29,10 @@ function capture(kind){
       if(v.target&&(!prior||prior.sid!==sid||prior.date>date))throw Error('请核对该作业和收到日期。');
       const task=prior||{id:uid(),sid,date,cid,time,title:v.caption||shortDate(date)+' 作业',items:[],marks:[],
         files:[],when:'later',mode:'学校作业',method:'当堂收取',history:[]};
-      const row={...task,stage:'received',submitted:date,channel:'照片或文件',stamp,
+      if(task.submitted&&date<task.submitted)throw Error('补交日期不能早于首次收到的日期。');
+      const action=task.stage==='fix'?'收到订正':task.submitted?'补充作业':'收到作业';
+      const history=[...(task.history||[]),{date,text:action+' · '+form.files.length+' 份资料'}];
+      const row={...task,stage:'received',submitted:task.submitted||date,channel:task.channel||'照片或文件',history,stamp,
         files:[...(task.files||[]),...form.files]};
       if(prior&&v.caption)row.detail=[task.detail,v.caption].filter(Boolean).join('\n');
       bookEdit(b=>upsert(b.tasks,row),'已收到 '+form.files.length+' 份资料，进入待批改');

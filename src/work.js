@@ -57,7 +57,7 @@ function taskDetail(id,receive=false){
   const stage=receive?'received':t.stage;
   const body=line(chip(nameOf(t.sid),'solo'),chip(t.mode),chip(dueText(t)))+
     (t.detail?'<p class="lr-text">'+e(t.detail)+'</p>':'')+
-    rows(sel('进度','stage',Object.entries(phases),stage),sel('实际收取方式','channel',['当面提交','微信照片','微信文件','当堂完成','其他'],t.channel||(t.method==='微信提交'?'微信照片':'当面提交')))+
+    rows(sel('进度','stage',Object.entries(phases),stage),sel('实际收取方式','channel',['当面提交','微信照片','微信文件','照片或文件','当堂完成','其他'],t.channel||(t.method==='微信提交'?'微信照片':'当面提交')))+
     rows(inp(returning?'收到订正日期':'首次交回日期','submitted',returning?today():t.submitted||(stage==='sent'?'':today()),'','date','max="'+today()+'"'),inp('实际用时（分钟）','actual',t.actual,'选填','number','min="0" max="600"'))+
     attachmentForm('原始作答与圈注')+
     '<div class="lr-heading"><h3>按小题记录</h3>'+btn('记一道题','taskMark',id,'small','add')+'</div>'+

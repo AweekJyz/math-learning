@@ -123,3 +123,60 @@ test('公开演示隔离私人存储和登录接口，可以模拟调课、重�
   a.click('demoMove');assert.equal(a.el('#lrSlot').value,'demo-rescheduled');
   a.click('reset');await next();assert.ok(a.el('#lrSlot').value!=='demo-rescheduled');
 });
+
+test('从账号读取排课要先确认，第一次上传失败可重试，换设备补交保留首次日期及附件',async t=>{
+  const {call,store}=await host(t);
+  let failFirst=true;
+  const phone=device(t,async (path,opt)=>{
+    if(path.includes('/files/')&&opt.method==='PUT'&&failFirst){
+      failFirst=false;
+      throw new Error('offline');
+    }
+    return call(path,opt);
+  });
+  await phone.wait(()=>phone.el('[data-l=scheduleCloud]'));
+  phone.click('scheduleCloud');
+  await phone.wait(()=>phone.el('#lrDialog button[type=submit]'));
+  assert.equal(store.current('owner').revision,0);
+  phone.submit();
+  await phone.wait(()=>phone.el('#lrCloudStatus').textContent.includes('第 1 版'));
+  assert.deepEqual(store.current('owner').data.students.map(x=>x.sourceId),['s1']);
+  assert.equal(store.current('owner').data.students[0].phone,undefined);
+  phone.click('capture','work');await phone.select();
+  const day=new Date(Date.now()-2*86400000).toISOString().slice(0,10);
+  phone.el('input[name=intakeDate]').value=day;
+  phone.submit();await phone.wait(()=>phone.el('#lrError:not([hidden])'));
+  assert.match(phone.el('#lrError').textContent,/网络/);
+  assert.equal(phone.d.querySelectorAll('#lrFiles .lr-file').length,1);
+  assert.equal(store.current('owner').revision,1);
+  phone.submit();await phone.wait(()=>phone.el('#lrCloudStatus').textContent.includes('第 2 版'));
+  const first=store.current('owner').data.learning.tasks[0];
+  const desktop=device(t,call);
+  await desktop.wait(()=>desktop.el('#lrPerson'));
+  desktop.click('page','work');desktop.click('task',first.id);
+  await desktop.wait(()=>desktop.el('#lrFiles img[src="blob:fixture"]'));
+  assert.equal(desktop.el('[name=channel]').value,'照片或文件');
+  desktop.click('cancel');
+  desktop.click('capture','work');
+  const field=desktop.el('select[name=target]');
+  field.value=first.id;field.dispatchEvent(new desktop.w.Event('change',{bubbles:true}));
+  await desktop.select();desktop.submit();
+  await desktop.wait(()=>desktop.el('#lrCloudStatus').textContent.includes('第 3 版'));
+  const rows=store.current('owner').data.learning.tasks;
+  assert.equal(rows.length,1);assert.equal(rows[0].files.length,2);
+  assert.equal(rows[0].submitted,day);assert.equal(rows[0].history.length,2);
+  assert.equal(rows[0].files[0].id,first.files[0].id);
+});
+
+test('重新登录成功后即使服务器版本未变化，也能恢复同步',async t=>{
+  const {call,store}=await host(t);
+  let expired=false;
+  const phone=device(t,(path,opt)=>call(path,{...opt,token:expired?'':'owner'}));
+  await phone.wait(()=>phone.el('[data-l=student]'));
+  expired=true;
+  phone.click('refreshCloud');await phone.wait(()=>phone.el('#lrCloudStatus').textContent.includes('登录已过期'));
+  expired=false;
+  phone.click('refreshCloud');await phone.wait(()=>phone.el('#lrCloudStatus').textContent.includes('已同步'));
+  phone.click('student');phone.el('input[name=name]').value='示例乙';phone.submit();
+  await phone.wait(()=>store.current('owner').revision===1);
+});

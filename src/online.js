@@ -17,7 +17,7 @@ async function requestCloud(path='',options={}){
   try{
     const resp=await fetch('/api/learning'+path,{...options,cache:'no-store',credentials:'same-origin',redirect:'error',
       headers:{'X-Pilot-Account':cloud.owner,...options.headers},signal:ctl.signal});
-    if(resp.status===204)return null;
+    if(resp.status===204){cloud.auth=false;return null}
     if(!resp.ok){
       cloud.auth=[401,403].includes(resp.status);
       const reason=await resp.json().catch(()=>({}));

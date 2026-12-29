@@ -1394,7 +1394,10 @@ function capture(kind){
       if(v.target&&(!prior||prior.sid!==sid||prior.date>date))throw Error('请核对该作业和收到日期。');
       const task=prior||{id:uid(),sid,date,cid,time,title:v.caption||shortDate(date)+' 作业',items:[],marks:[],
         files:[],when:'later',mode:'学校作业',method:'当堂收取',history:[]};
-      const row={...task,stage:'received',submitted:date,channel:'照片或文件',stamp,
+      if(task.submitted&&date<task.submitted)throw Error('补交日期不能早于首次收到的日期。');
+      const action=task.stage==='fix'?'收到订正':task.submitted?'补充作业':'收到作业';
+      const history=[...(task.history||[]),{date,text:action+' · '+form.files.length+' 份资料'}];
+      const row={...task,stage:'received',submitted:task.submitted||date,channel:task.channel||'照片或文件',history,stamp,
         files:[...(task.files||[]),...form.files]};
       if(prior&&v.caption)row.detail=[task.detail,v.caption].filter(Boolean).join('\n');
       bookEdit(b=>upsert(b.tasks,row),'已收到 '+form.files.length+' 份资料，进入待批改');
@@ -1639,7 +1642,7 @@ function taskDetail(id,receive=false){
   const stage=receive?'received':t.stage;
   const body=line(chip(nameOf(t.sid),'solo'),chip(t.mode),chip(dueText(t)))+
     (t.detail?'<p class="lr-text">'+e(t.detail)+'</p>':'')+
-    rows(sel('进度','stage',Object.entries(phases),stage),sel('实际收取方式','channel',['当面提交','微信照片','微信文件','当堂完成','其他'],t.channel||(t.method==='微信提交'?'微信照片':'当面提交')))+
+    rows(sel('进度','stage',Object.entries(phases),stage),sel('实际收取方式','channel',['当面提交','微信照片','微信文件','照片或文件','当堂完成','其他'],t.channel||(t.method==='微信提交'?'微信照片':'当面提交')))+
     rows(inp(returning?'收到订正日期':'首次交回日期','submitted',returning?today():t.submitted||(stage==='sent'?'':today()),'','date','max="'+today()+'"'),inp('实际用时（分钟）','actual',t.actual,'选填','number','min="0" max="600"'))+
     attachmentForm('原始作答与圈注')+
     '<div class="lr-heading"><h3>按小题记录</h3>'+btn('记一道题','taskMark',id,'small','add')+'</div>'+
