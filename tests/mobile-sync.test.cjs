@@ -120,6 +120,8 @@ test('公开演示隔离私人存储和登录接口，可以模拟调课、重�
   assert.equal(a.el('[data-l=switch],#lrImport'),null);a.click('link');
   assert.equal(a.el('[data-l=personalLink],#lrLinkFile'),null);
   a.click('demoMove');assert.equal(a.el('#lrSlot').value,'demo-rescheduled');
+  a.click('page','stats');assert.match(a.el('#mainContent').textContent,/已登记上课 2 次 · 请假 1 次 · 调入 0 次/);
+  assert.equal(a.el('[data-l=toSchedule]'),null);
   a.click('reset');await next();assert.ok(a.el('#lrSlot').value!=='demo-rescheduled');
 });
 

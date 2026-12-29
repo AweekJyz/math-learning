@@ -1,6 +1,14 @@
 function demoSheet(){
   const sheet=sample(makeDemoData());
   for(const s of sheet.students)s.sourceId=s.id;
+  for(const c of sheet.classes){
+    const history=sheet.learning.notes.filter(n=>n.cid===c.id&&n.kind==='课堂');
+    if(!history.length)continue;
+    c.attendedDates=history.map(n=>n.date);
+    c.lessonNotes=Object.fromEntries(history.map(n=>[n.date,n.title]));
+  }
+  const study=sheet.classes.find(c=>c.id==='demo-study');
+  if(study){study.skipDates=[dayPlus(today(),-7)];study.leaveDates=[...study.skipDates]}
   return sheet;
 }
 function demoGuide(){
@@ -22,6 +30,7 @@ function demoMove(){
   const cls=input.classes.find(c=>c.id===source.id);
   const slot={...cls,id:'demo-rescheduled',type:'once',date:tomorrow,startDate:tomorrow,endDate:tomorrow,
     dayOfWeek:getDowFromDateStr(tomorrow),startTime:'10:00',skipDates:[],rescheduledFrom:{classId:cls.id,date:d}};
+  delete slot.attendedDates;delete slot.lessonNotes;delete slot.leaveDates;
   cls.skipDates=[...(cls.skipDates||[]),d];input.classes.push(slot);
   const result=prepareLink(scheduleInput(input),{},{sid:source.studentId,cid:slot.id,date:tomorrow});
   persist(result.next);state=result.next;dismiss();go('lesson',result.selected,tomorrow,slot.id);

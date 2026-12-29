@@ -33,7 +33,7 @@ function attendanceCard(s){
   if(!s.sourceId)return '';
   const end=today(),start=dayPlus(end,-29);
   const rows=state.classes.filter(c=>c.studentId===s.id);
-  const count=k=>rows.reduce((sum,c)=>sum+(c[k]||[]).filter(d=>d>=start&&d<=end).length,0);
+  const count=k=>rows.reduce((sum,c)=>sum+(c[k]||[]).filter(d=>d>=start&&d<=end&&(k==='attendedDates'?isClassOnDate(c,d):c.skipDates?.includes(d))).length,0);
   const moved=rows.filter(c=>c.rescheduledFrom&&c.date>=start&&c.date<=end).length;
   const summary='已登记上课 '+count('attendedDates')+' 次 · 请假 '+count('leaveDates')+' 次 · 调入 '+moved+' 次';
   return card('近 30 天上课情况',line('<strong>'+e(summary)+'</strong>')+
