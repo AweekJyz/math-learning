@@ -1,0 +1,34 @@
+
+.lr-capture{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:12px 0 15px}
+.lr-capture .lr-btn{justify-content:center;min-height:47px;font-size:15px;font-weight:650}
+.lr-receipt{display:flex;gap:8px;align-items:center;padding:10px 12px;background:#edf6f1;color:#155644;border-radius:12px}
+.lr-receipt span{font-size:12px;margin-left:auto}
+#lrDialog .lr-files .lr-heading{align-items:center;flex-wrap:wrap;gap:8px}
+#lrDialog .lr-files .lr-heading .lr-buttons{display:flex;flex:1;justify-content:flex-end;gap:6px;flex-wrap:wrap}
+#lrDialog .lr-files .lr-heading button{min-height:44px;justify-content:center}
+#lrDialog .lr-file strong,.lr-receipt strong{overflow-wrap:anywhere}
+#lrDialog .lr-upload-status{color:#12634e;font-weight:600;display:block}
+#lrDialog .lr-upload-status:empty{display:none}
+.lr-cloud,.demo-info{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;font-size:13px;color:#355950;border-bottom:1px solid #d9e6dd;background:#edf5ef;padding:8px max(24px,calc((100vw - 1104px)/2))}
+.lr-cloud[data-alert]{color:#783b12;background:#fff0d7}
+.lr-cloud a,.demo-info a{color:#0d6554;font-weight:600;text-decoration:none}
+.lr-cloud button{appearance:none;font:inherit;color:inherit;background:transparent;border:none;text-align:left;padding:3px 0;cursor:pointer}
+.lr-cloud a:hover,.demo-info a:hover{text-decoration:underline}
+@media(max-width:650px){
+  .lr-cloud,.demo-info{padding:6px 14px;gap:4px;font-size:12px}
+  .lr-cloud button{max-width:75%;min-height:32px}
+  .lr-capture{gap:6px;margin:8px 0 11px}
+  .lr-capture .lr-btn{font-size:14px;padding:9px 3px;gap:5px;white-space:nowrap}
+  .lr-capture svg{width:17px;height:17px}
+  #lrDialog.lr input:not([type=checkbox]),#lrDialog.lr select,#lrDialog.lr textarea,.lr select#lrPerson{font-size:16px}
+  #lrDialog.lr-intake form{max-height:96dvh}
+  #lrDialog.lr-intake .lr-body{padding:12px 14px;gap:12px}
+  #lrDialog.lr .lr-files .lr-heading .lr-buttons{flex:0 0 100%;display:grid;grid-template-columns:1fr 1fr 1fr}
+  #lrDialog.lr .lr-files .lr-heading button{padding:8px 4px;font-size:14px;min-height:48px}
+  #lrDialog.lr-intake .lr-files{padding:10px}
+  #lrDialog.lr footer{padding-bottom:max(12px,env(safe-area-inset-bottom))}
+  #lrDialog.lr footer .lr-btn{min-height:44px;max-width:100%;overflow-wrap:anywhere;white-space:normal}
+  .lr-intake .lr-receipt span{flex-shrink:0}
+  .lr .lr-tabs button{min-height:44px}
+}
+@media print{.lr-capture,.lr-cloud,.demo-info{display:none!important}}

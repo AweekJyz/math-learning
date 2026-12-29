@@ -1,0 +1,13 @@
+.DS_Store
+node_modules/
+dist/
+*.sqlite*
+*.env
+*.env.*
+*.pem
+*.key
+*.log
+数学学情_*.json
+单人学情_*.json
+学情样例_*.json
+课表数据_*.json

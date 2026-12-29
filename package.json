@@ -1,0 +1,13 @@
+{
+  "name": "math-learning",
+  "version": "1.0.0",
+  "private": true,
+  "description": "可离线使用的数学学情、作业批改和组卷工具",
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node build.mjs --server && node --test tests/*.test.cjs"
+  },
+  "devDependencies": {
+    "jsdom": "30.0.1"
+  }
+}
