@@ -1,0 +1,25 @@
+name: math-learning
+services:
+  app:
+    build: .
+    init: true
+    restart: unless-stopped
+    user: "${LEARNING_UID:-1000}:${LEARNING_GID:-1000}"
+    environment:
+      LEARNING_ORIGIN: "${LEARNING_ORIGIN:?请设置独立学情站点的 HTTPS 地址}"
+      SCHEDULE_ORIGIN: "${SCHEDULE_ORIGIN:-}"
+    ports:
+      - "127.0.0.1:${LEARNING_PORT:-18758}:8080"
+    volumes:
+      - "${LEARNING_STORAGE:-./runtime}:/data"
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/healthz').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      start_period: 8s
+      interval: 15s
+      timeout: 5s
+      retries: 3

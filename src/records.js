@@ -134,7 +134,7 @@ function statsPage(){
   const hist=card('全部记录','<form id="lrSearch" class="lr-search"><input aria-label="查找记录" name="query" placeholder="找内容、错题、随手记…" value="'+e(ui.query)+'"><button class="lr-btn">查找</button></form>'+(ns.length?ns.map(noteItem).join(''):nothing('没有匹配记录。')),btn('随手记','jot','','link','add'));
   const target=card('备课摘要',['goal','score','taught','range','limit','notes'].map((k,i)=>p[k]?'<div class="lr-mini"><small>'+['近期目标','最近成绩','辅导进度','考试范围','暂不使用','备课备注'][i]+'</small><p class="lr-text">'+e(p[k])+'</p></div>':'').join('')+
     (s.weakPoints?muted('原档案薄弱点 · '+s.weakPoints):'')+(s.notes?muted('原备注 · '+s.notes):'')+muted('学校进度 · '+(scope(s).text||'尚未录入'))+btn('更新学校进度','school','','link'),btn('编辑','profile','','link','edit'));
-  return '<div class="lr-columns"><div class="lr-stack">'+reports+focus+hist+'</div><aside class="lr-stack">'+target+
+  return '<div class="lr-columns"><div class="lr-stack">'+reports+attendanceCard(s)+focus+hist+'</div><aside class="lr-stack">'+target+
     card('复测清单',todo.length?todo.map(reviewItem).join(''):muted('已无待复测项目。'))+
     card('管理个人记录',muted('单人档案包含个人记录、作业和附件，不含联系方式、其他学生或收费数据。仅供查阅。')+actions(btn('导出单人档案','exportOne','','small'),btn('删除学情','erase','','danger link')))+'</aside></div>';
 }

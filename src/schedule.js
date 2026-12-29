@@ -11,7 +11,7 @@ function checkExams(exams){
     validExamDate(x.start)&&validExamDate(x.end)&&x.start<=x.end&&optionalText(x.grade)&&optionalText(x.subject)),'校历中存在无效的学校、考试或日期。');
 }
 function scheduleInput(raw){
-  requireSchedule(Array.isArray(raw?.students)&&Array.isArray(raw.classes)&&Array.isArray(raw.examEvents??[])&&Array.isArray(raw.hiddenExams??[]));
+  requireSchedule(Array.isArray(raw?.students)&&Array.isArray(raw.classes));
   let input;
   try{input=teachingSnapshot(raw)}catch{throw Error('课表内容不完整，请检查排课、请假和校历。')}
   requireSchedule(unique(input.students,s=>txt(s.name)&&s.name.trim()&&optionalText(s.grade)&&optionalText(s.school)),'学生编号重复或学生资料不完整。');
@@ -19,15 +19,20 @@ function scheduleInput(raw){
   requireSchedule(unique(input.classes,c=>ids.has(c.studentId)&&txt(c.subject)&&validClock(c.startTime)&&Number.isFinite(c.duration)&&c.duration>0&&c.duration<=1440&&
     optionalDate(c.date)&&optionalDate(c.startDate)&&optionalDate(c.endDate)&&(!c.startDate||!c.endDate||c.startDate<=c.endDate)&&
     (c.type==='once'?validExamDate(c.date):Number.isInteger(c.dayOfWeek)&&c.dayOfWeek>=1&&c.dayOfWeek<=7)&&
-    optionalText(c.notes)&&optionalText(c.mode)&&(!c.skipDates||c.skipDates.every(validExamDate))&&
+    [c.attendedDates,c.leaveDates].every(arr=>!arr||arr.every(validExamDate))&&optionalText(c.notes)&&optionalText(c.mode)&&(!c.skipDates||c.skipDates.every(validExamDate))&&
     Object.keys(c.lessonNotes||{}).every(validExamDate)&&
     (!c.rescheduledFrom||c.type==='once'&&safeId(c.rescheduledFrom.classId)&&validExamDate(c.rescheduledFrom.date))),
     '有课次的学生、日期、时间或编号无效。原有学情已保留。');
-  checkExams(input.examEvents);
+  input.examEvents=[];
   return input;
+}
+function ownExam(row){
+  const {id,school,grade,type,subject,start,end,tentative}=row;
+  return {id,school,grade,type,subject,start,end,tentative};
 }
 function restoreSnapshot(raw,legacy){
   const next=scheduleInput(raw),sources=new Set();
+  if(!legacy&&Array.isArray(raw.examEvents)){checkExams(raw.examEvents);next.examEvents=raw.examEvents.map(ownExam)}
   next.students.forEach((s,i)=>{
     const old=raw.students[i];
     const sourceId=legacy?s.id:old.sourceId;
@@ -36,7 +41,7 @@ function restoreSnapshot(raw,legacy){
       sources.add(sourceId);s.sourceId=sourceId;
       if(!legacy&&old.inactive===true)s.inactive=true;
       if(!legacy&&old.exams){
-        s.exams=teachingSnapshot({students:[],classes:[],examEvents:old.exams}).examEvents;
+        s.exams=old.exams.map(ownExam);
         checkExams(s.exams);
       }
     }
@@ -106,13 +111,12 @@ function prepareLink(input,selection={},focus=null){
     if(target.name&&s.name!==target.name)changes.renames.push(target.name+' → '+s.name);
     Object.assign(target,{sourceId:s.id,name:s.name,school:s.school||'',grade:s.grade||''});
     delete target.inactive;
-    if(single)target.exams=input.examEvents;
-    else delete target.exams;
+
     mapping.set(s.id,target.id);used.add(target.id);
   }
   if(!single){
-    for(const s of prior.values())if(!used.has(s.id)&&!s.inactive){s.inactive=true;delete s.exams;changes.inactive++}
-    next.examEvents=input.examEvents;
+    for(const s of prior.values())if(!used.has(s.id)&&!s.inactive){s.inactive=true;changes.inactive++}
+
   }
   next.classes=next.classes.filter(c=>!used.has(c.studentId)&&(single||!next.students.some(s=>s.id===c.studentId&&s.sourceId)));
   const incoming=input.classes.map(c=>({...c,studentId:mapping.get(c.studentId)}));

@@ -253,7 +253,7 @@ async function selectFile(a,data,key='lrLinkFile'){
 async function attach(a,source){
   a.click('link');await selectFile(a,source);await a.submit();
 }
-test('只接收教学字段，导入前预览，取消不写入，同日课次与考试数正确',async t=>{
+test('只接收学生和课次，导入前预览，取消不写入，校历与费用不随课表进入',async t=>{
   const a=app(t,{mode:'mine'}),s=dataFor(a),{w,click,page,$}=a;
   w.localStorage.setItem('teacherScheduleData','unchanged');
   click('link');await selectFile(a,s);assert.match($('#lrDialog').textContent,/整份课表/);
@@ -262,11 +262,11 @@ test('只接收教学字段，导入前预览，取消不写入，同日课次�
   await attach(a,s);
   assert.doesNotMatch(w.localStorage.getItem(w.api.key),/PRIVATE|teacher|packages|__personalSync|unitPrice|hourlyRate/);
   assert.equal(w.localStorage.getItem('teacherScheduleData'),'unchanged');
-  assert.match(page(),/分步证明/);assert.match(page(),/期末考/);assert.match(page(),/考前还有 2 节/);
+  assert.match(page(),/分步证明/);assert.doesNotMatch(page(),/期末考|考前还有 2 节/);
   assert.equal($('#lrSlot').value,'am');
   assert.equal(a.book.notes.length,0);
   assert.equal(a.data.classes.length,3);
-  assert.equal(a.data.examEvents.length,1);
+  assert.equal(a.data.examEvents.length,0);
   const snapshot=JSON.stringify(s);await attach(a,s);assert.equal(JSON.stringify(s),snapshot);
   assert.equal(a.data.students.length,2);assert.equal(a.data.classes.length,3);
 });
@@ -349,47 +349,20 @@ test('有误的课表、单人档案与旧窗口均不能覆盖学情',async t=>
   a.click('link');await selectFile(a,s);
   a.w.localStorage.setItem(a.w.api.key,'other-tab');await a.submit(/其他窗口/);assert.equal(JSON.stringify(a.data),before);
 });
-test('课表窗口带入指定学生、课次及日期，拒绝错误来源，链接中不含个人资料',async t=>{
-  const {connect}=await import('../connect.mjs');
-  const source=`<script>
-function showExportActions(classId, dateStr) {
-  const editNote = document.getElementById('editLessonNote');
-}
-</script>
-        <div class="lesson-note-header"><strong>本节上课内容</strong>
-          <button type="button" class="btn student-add-class no-print" onclick="addStudentClass()"
-        <button class="btn btn-outline" onclick="exportData()">`;
-  const linked=connect(source);
-  assert.equal(connect(linked),linked);
-  const sender=linked.split('<script>')[1].split('</script>')[0];
+test('一次性消息带入指定学生、课次及日期，确认前保持原档案',async t=>{
   const {MessageChannel}=require('node:worker_threads');
-  const vm=require('node:vm');
   const a=app(t,{mode:'mine'}),s=dataFor(a),saved=JSON.stringify(s);
-  const d=a.w.api.today();
-  const child={},events=new Map();let url;
-  const host={
-    open:target=>{url=new URL(target);return child},
-    addEventListener:(k,cb)=>events.set(k,cb),
-    removeEventListener:(k,cb)=>{if(events.get(k)===cb)events.delete(k)}
-  };
-  const ctx=vm.createContext({window:host,crypto:globalThis.crypto,location:{href:'https://testing.invalid/local/schedule.html',protocol:'https:',origin:'https://testing.invalid'},
-    URL,state:s,studentExams:()=>[],getTodayStr:()=>d,showToast:assert.fail,showAlert:assert.fail,setTimeout,clearTimeout});
-  vm.runInContext(sender,ctx);
-  ctx.openMathLearning('one','pm',d);
-  assert.match(url.hash,/^#schedule=[0-9a-f]{32}$/);assert.equal(url.search,'');assert.equal(decodeURIComponent(url.pathname),'/local/数学学情/数学学情.html');
-  const ticket=url.hash.split('=')[1];
-  const fake={source:child,origin:ctx.location.origin,data:{type:'math-schedule.ready.v1',ticket},ports:[{postMessage:assert.fail,close:assert.fail}]};
-  const callback=events.get('message');callback({...fake,source:{}});
-  callback({...fake,origin:'https://other.invalid'});callback({...fake,data:{...fake.data,ticket:'unknown'}});
-  assert.ok(events.has('message'));
+  const d=a.w.api.today(),ticket='1'.repeat(32);
   a.w.MessageChannel=MessageChannel;
   a.w.opener={postMessage:(data,origin,ports)=>{
-    assert.equal(origin,ctx.location.origin);assert.equal(data.ticket,ticket);
-    callback({...fake,data,ports});
+    assert.equal(origin,'https://testing.invalid');assert.equal(data.ticket,ticket);
+    const snapshot=a.w.api.teachingSnapshot(s,'one');
+    ports[0].postMessage({type:'math-schedule.snapshot.v1',snapshot,focus:{sid:'one',cid:'pm',date:d}});
+    ports[0].close();
   }};
   a.w.api.receiveLink(ticket);
   for(let i=0;i<60&&!a.d.querySelector('#lrDialog');i++)await tick();
-  assert.ok(!events.has('message'));
+  assert.equal(a.w.opener,null);
   assert.match(a.$('#lrDialog').textContent,/同学甲/);
   assert.doesNotMatch(a.$('#lrDialog').textContent,/同学乙/);
   assert.equal(a.data.students.length,0);

@@ -1,4 +1,4 @@
-// The host supplies an authenticated owner id. Drafts have a separate key per account.
+// The learning service supplies its own account id. Drafts have a separate key per account.
 // JSON carries only attachment metadata. Store the binary first, then commit its reference.
 const cloud={owner:document.querySelector('meta[name=lr-owner]')?.content,
   name:document.querySelector('meta[name=lr-account]')?.content,
@@ -16,7 +16,7 @@ async function requestCloud(path='',options={}){
   const timer=setTimeout(()=>ctl.abort(),options.body instanceof Blob?150000:30000);
   try{
     const resp=await fetch('/api/learning'+path,{...options,cache:'no-store',credentials:'same-origin',redirect:'error',
-      headers:{'X-Pilot-Account':cloud.owner,...options.headers},signal:ctl.signal});
+      headers:{'X-Learning-Account':cloud.owner,...options.headers},signal:ctl.signal});
     if(resp.status===204){cloud.auth=false;return null}
     if(!resp.ok){
       cloud.auth=[401,403].includes(resp.status);
@@ -171,11 +171,11 @@ function cloudManage(){
     (other?muted('服务器已到第 '+other.revision+' 版。本机改动仍在此设备。请先导出本机备份，然后核对两份记录。')+
       actions(btn('导出本机备份','export','','solid'),btn('导出服务器备份','remoteExport'),btn('改用服务器版本','useRemote','','link danger')):
       actions(btn('立即同步','refreshCloud','','solid','db'),btn('导出完整备份','export'),btn('使用指南','guide')))+
-    (cloud.auth?'<p><a href="/login?next=learning" target="_blank" rel="noopener">重新登录课表账号</a></p>':'')+
-    '<h4>在手机和电脑上使用</h4>'+muted('在其他设备上用同一个课表账号打开数学学情。照片上传时请保持页面打开，看到「已同步」后再换设备。')+
-    muted('学情、照片和作业存放在你的服务器。待同步的编辑会暂存在本浏览器。课表入口只读取你确认的课次和名单。')+
+    (cloud.auth?'<p><a href="/login" target="_blank" rel="noopener">重新登录学情账号</a></p>':'')+
+    '<h4>在手机和电脑上使用</h4>'+muted('在其他设备上用同一个学情账号打开数学学情。照片上传时请保持页面打开，看到「已同步」后再换设备。')+
+    muted('学情、照片和作业存放在你的服务器。待同步的编辑会暂存在本浏览器。课表是可选的独立应用，只有主动关联时才会传入学生和上课信息。')+
     (!other?actions(btn('恢复学情备份','import','','link'),'<input hidden type="file" id="lrImport" accept=".json,application/json">'):'')+
-    '<hr>'+actions(btn('返回课表','backSchedule'),btn('退出账号','cloudLogout','','link danger')));
+    '<hr>'+actions(btn('退出账号','cloudLogout','','link danger')));
 }
 async function onlineAction(k){
   if(k==='refreshCloud'){dismiss();await pollCloud()}
@@ -186,16 +186,6 @@ async function onlineAction(k){
   if(k==='useRemote'&&cloud.remote&&confirm('确认已备份本机改动？将放弃本机待同步的版本并读取服务器记录。')){
     const remote=await requestCloud();verifyRemote(remote);clearCloudDraft();dismiss();applyRemote(remote);
   }
-  if(k==='scheduleCloud'){
-    const ref=editor;if(ref)ref.busy=true;
-    const launch=$('[data-l=scheduleCloud]');if(launch)launch.disabled=true;
-    try{
-      const row=await requestCloud('/schedule');
-      if(!row.data)throw Error('服务器还没有课表。请先在「我的课表」开启同步并上传，或在这里选择课表 JSON。');
-      if(editor===ref)previewLink(row.data);
-    }finally{if(ref)ref.busy=false;if(launch)launch.disabled=false}
-  }
-  if(k==='backSchedule')location.href='/';
   if(k==='cloudLogout'){
     if(disk||cloud.sending)throw Error('还有编辑待同步，请先同步或导出备份。');
     const f=document.createElement('form');f.method='post';f.action='/logout';document.body.append(f);f.submit();
@@ -209,7 +199,7 @@ function cloudRender(){
 async function startCloud(){
   personal=true;broken=false;key='math.learning.pending.v1.'+cloud.owner;
   $('#studyMode').disabled=true;
-  $('.mast').insertAdjacentHTML('afterend','<div class="lr-cloud" id="lrCloud"><button id="lrCloudStatus" type="button" aria-live="polite" data-l="manage" disabled>读取学情中…</button><a href="/">返回课表</a></div>');
+  $('.mast').insertAdjacentHTML('afterend','<div class="lr-cloud" id="lrCloud"><button id="lrCloudStatus" type="button" aria-live="polite" data-l="manage" disabled>读取学情中…</button><span>'+e(cloud.name)+' · 数学学情</span></div>');
   try{
     if(!cloud.owner||!cloud.name)throw Error('未获得登录信息。');
     disk=localStorage.getItem(key);
@@ -229,6 +219,11 @@ async function startCloud(){
     cloud.ready=true;
     $('#studyMode').disabled=false;$('#lrCloudStatus').disabled=false;
     if(disk&&!cloud.remote)pushCloud();else if(!cloud.remote)statusOK();
+    const ticket=new URL(location.href).searchParams.get('fromClass');
+    if(ticket&&/^[a-f0-9]{32}$/.test(ticket)&&scheduleSite()){
+      history.replaceState(null,'','/');
+      if(!cloud.remote)receiveLink(ticket);
+    }
     const wake=()=>{if(!document.hidden)pollCloud()};
     setInterval(wake,12000);
     window.addEventListener('online',wake);window.addEventListener('focus',wake);
@@ -237,6 +232,6 @@ async function startCloud(){
   }catch(err){
     cloudStatus('尚未连接',true);
     $('#mainContent').innerHTML='<div class="lr lr-stack">'+card('暂时无法打开学情',muted(err.message)+
-      '<p><a href="/learning">重新加载</a>　<a href="/login?next=learning">登录课表账号</a></p>')+'</div>';
+      '<p><a href="/">重新加载</a>　<a href="/login">登录学情账号</a></p>')+'</div>';
   }
 }

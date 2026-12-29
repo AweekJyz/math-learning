@@ -51,8 +51,8 @@ function removeStudent(id){
 }
 function welcome(){
   if(ONLINE)return '<div class="lr lr-entry lr-stack" id="lrRoot"><section class="lr-lead"><div><div class="lr-eyebrow">'+icon('lesson')+'我的学情</div>'+
-    '<h2>先选择一位学生</h2><p>读取账号中已同步的课表，确认学生名单。也可以直接建档，再拍板书或收作业。</p>'+
-    actions(btn('读取我的课表','scheduleCloud','','light','date'),btn('添加学生','student','','wash','add'))+'</div>'+cubeArt()+'</section>'+
+    '<h2>从一位学生开始</h2><p>拍下板书和作业，记下学生独立完成的步骤，安排下一次复测。</p>'+
+    actions(btn('添加学生','student','','light','add'),btn('关联课表','link','','wash','date'))+'</div>'+cubeArt()+'</section>'+
     card('已有学情？',muted('用这个账号在其他设备打开，即可继续编辑。原先离线使用的学情，可从完整备份恢复。')+actions(btn('账号与备份','manage')))+'</div>';
   return '<div class="lr lr-entry lr-stack" id="lrRoot"><section class="lr-lead"><div><div class="lr-eyebrow">'+icon('lesson')+'我的学情</div>'+
     '<h2>从一位学生开始</h2><p>先记下学生独立做到哪一步，下次上课就能接着复测。也可以直接用课表里的学生和课次。</p>'+

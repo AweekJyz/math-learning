@@ -1186,11 +1186,12 @@ function lessonPage(){
     actions(active?btn('记录复测','retest',active.entry.id,'light','check'):btn('记本节课','lesson','','light','edit'),btn('选练习','recommend',active?.entry.id||'','wash','bank'))+
     '</div>'+cubeArt()+'</section>';
   const log=card('课堂记录',
-    (cls&&courseNote(cls,ui.date)?'<div class="lr-call"><strong>原课表备注</strong><p class="lr-text">'+e(courseNote(cls,ui.date))+'</p></div>':'')+
+    scheduleTools(s,cls,n)+
+    (cls&&courseNote(cls,ui.date)?'<div class="lr-call"><strong>课表上课内容</strong><p class="lr-text">'+e(courseNote(cls,ui.date))+'</p></div>':'')+
     (n?noteItem(n):'<div class="lr-start"><h4>他自己做到了哪一步？</h4>'+muted('补一句观察，或先留下板书照片。当天其他课次单独记录。')+actions(btn('记本节课','lesson','','solid','edit'),btn('添加板书','board','','','camera'))+'</div>')+
     sorted.filter(x=>x!==n&&forSlot(x,ui.cid,ui.date)).map(noteItem).join('')+
     (n?actions(btn('加板书','board','','','camera'),btn('配练习','recommend',n.id),btn('布置作业','assign')):''),
-    '<span class="lr-detail">'+e(subject)+'</span>');
+    '<span class="lr-detail">'+e([subject,attendance(cls,ui.date)].filter(Boolean).join(' · '))+'</span>');
   const hist=card('上次表现',line(detail?status(detail.result):'', '<small>'+e(detail?(detail.checks.length?'复测 · ':'')+shortDate(detail.date):last?shortDate(last.date):'')+'</small>')+
     '<p class="lr-text">'+e(prev)+'</p>'+(detail?btn('查看原记录',detail.type==='note'?'note':'task',detail.parent.id,'link'):last?btn('看课堂记录','note',last.id,'link'):''),
     btn('学情档案','page','stats','link'));
@@ -1538,7 +1539,7 @@ function statsPage(){
   const hist=card('全部记录','<form id="lrSearch" class="lr-search"><input aria-label="查找记录" name="query" placeholder="找内容、错题、随手记…" value="'+e(ui.query)+'"><button class="lr-btn">查找</button></form>'+(ns.length?ns.map(noteItem).join(''):nothing('没有匹配记录。')),btn('随手记','jot','','link','add'));
   const target=card('备课摘要',['goal','score','taught','range','limit','notes'].map((k,i)=>p[k]?'<div class="lr-mini"><small>'+['近期目标','最近成绩','辅导进度','考试范围','暂不使用','备课备注'][i]+'</small><p class="lr-text">'+e(p[k])+'</p></div>':'').join('')+
     (s.weakPoints?muted('原档案薄弱点 · '+s.weakPoints):'')+(s.notes?muted('原备注 · '+s.notes):'')+muted('学校进度 · '+(scope(s).text||'尚未录入'))+btn('更新学校进度','school','','link'),btn('编辑','profile','','link','edit'));
-  return '<div class="lr-columns"><div class="lr-stack">'+reports+focus+hist+'</div><aside class="lr-stack">'+target+
+  return '<div class="lr-columns"><div class="lr-stack">'+reports+attendanceCard(s)+focus+hist+'</div><aside class="lr-stack">'+target+
     card('复测清单',todo.length?todo.map(reviewItem).join(''):muted('已无待复测项目。'))+
     card('管理个人记录',muted('单人档案包含个人记录、作业和附件，不含联系方式、其他学生或收费数据。仅供查阅。')+actions(btn('导出单人档案','exportOne','','small'),btn('删除学情','erase','','danger link')))+'</aside></div>';
 }
@@ -1816,7 +1817,7 @@ function openAgenda(){
 
 function guide(){
   if(PUBLIC_DEMO)return demoGuide();
-  if(ONLINE)return modal('手机使用指南',muted('从「课表联动」读取账号中最近一次同步的课表，核对后关联。以后调课可再次更新。')+
+  if(ONLINE)return modal('手机使用指南',muted('直接添加学生，或在「课表联动」从独立课表选择名单和课次。两边分别登录。')+
     muted('选择学生后点「拍板书」或「收作业」，用后置相机拍照或从相册多选。可继续加图、圈出错题，最后保存。')+
     muted('顶部显示「已同步」后，电脑和手机可以继续编辑。两端同时修改同一条时请先备份，再核对两个版本。')+actions(btn('账号与备份','manage'),btn('课表联动','link')));
   modal('先用两位同学试一次',
@@ -1903,8 +1904,11 @@ async function click(evt){
     if(ONLINE&&k==='reset')return;
     if(k==='demoMove'&&PUBLIC_DEMO)demoMove();
     else if(k==='capture')capture(a);
+    else if(k==='toSchedule'||k==='scheduleCloud')openSchedule(a||'roster');
+    else if(k==='scheduleFile')setScheduleFile();
+    else if(k==='shareSummary')shareSummary();
     else if(k==='album')$('#lrAlbum').click();
-    else if(ONLINE&&['scheduleCloud','refreshCloud','useRemote','remoteExport','backSchedule','cloudLogout'].includes(k))await onlineAction(k);
+    else if(ONLINE&&['refreshCloud','useRemote','remoteExport','cloudLogout'].includes(k))await onlineAction(k);
     else if(k==='manage')manage();
     else if(k==='agenda')openAgenda();
     else if(k==='openAgenda'){
@@ -2006,20 +2010,139 @@ async function click(evt){
   }catch(err){fail(err)}
 }
 
-// Read-only bridge format. Explicit fields only, including inside nested structures.
+// Keep this boundary small even when importing a full backup from an older timetable.
+function lessonText(value){
+  if(typeof value!=='string')return '';
+  return value.split(/\r?\n/).filter(line=>!/(?:[￥¥$]|(?:\d+(?:\.\d+)?)\s*(?:元|块钱|RMB|CNY)|学费|课费|课时费|课包|金额|续费|付费|费用|已付|未付|应付|已收|应收|待收|结清|收讫|欠款|定金|尾款|预付|预收|到账|退款|打款|课酬|报酬|报价|收费|打折|[每一单]\s*(?:次|节|课时)\s*[:：]?\s*\d{2,}|(?:还剩|余)\s*\d+\s*(?:课时|节课)|\b(?:price|balance|paid|payment|billing|fee|amount)\b|充[值钱]|收[费款]|缴费|交费|欠费|补费|余额|账单|折扣|付款|支付|单价|时薪|结算|转账|退费|赠课|优惠|家长电话|1[3-9]\d{9})/i.test(line)).join('\n').trim();
+}
 function teachingSnapshot(data,single=''){
-  const fields=(row,keys)=>Object.fromEntries(keys.filter(k=>row[k]!=null&&typeof row[k]!=='object').map(k=>[k,row[k]]));
-  const hidden=new Set(data.hiddenExams||[]);
+  const fields=(r,keys)=>Object.fromEntries(keys.filter(k=>['string','number','boolean'].includes(typeof r[k])).map(k=>[k,r[k]]));
   const students=data.students.filter(s=>!single||s.id===single).map(s=>fields(s,['id','name','school','grade']));
+  const validDate=d=>typeof d==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(d);
   const classes=data.classes.filter(c=>!single||c.studentId===single).map(c=>{
-    const lesson=fields(c,['id','studentId','subject','type','mode','isTrial','date','dayOfWeek','startDate','endDate','startTime','duration','notes']);
-    if(c.skipDates!=null)lesson.skipDates=c.skipDates.map(x=>typeof x==='string'?x:x.date);
-    if(c.rescheduledFrom)lesson.rescheduledFrom=fields(c.rescheduledFrom,['classId','date']);
-    if(c.lessonNotes)lesson.lessonNotes=Object.fromEntries(Object.entries(c.lessonNotes).filter(([k,v])=>/^\d{4}-\d{2}-\d{2}$/.test(k)&&typeof v==='string'));
-    return lesson;
+    const row=fields(c,['id','studentId','subject','type','mode','isTrial','date','dayOfWeek','startDate','endDate','startTime','duration']);
+    if(typeof row.subject==='string')row.subject=lessonText(row.subject)||'上课';
+    if(c.notes!=null)row.notes=lessonText(c.notes);
+    if(c.skipDates!=null)row.skipDates=c.skipDates.map(x=>typeof x==='string'?x:x.date);
+    if(c.rescheduledFrom)row.rescheduledFrom=fields(c.rescheduledFrom,['classId','date']);
+    if(c.lessonNotes)row.lessonNotes=Object.fromEntries(Object.entries(c.lessonNotes).filter(([k,v])=>validDate(k)&&typeof v==='string').map(([k,v])=>[k,lessonText(v)]));
+    const leave=(c.skipDates||[]).filter(x=>typeof x==='object'&&x.reason==='请假').map(x=>x.date);
+    for(const key of ['leaveDates','attendedDates']){
+      const dates=[...new Set([...(Array.isArray(c[key])?c[key]:[]),...(key==='leaveDates'?leave:[])].filter(validDate))];
+      if(dates.length)row[key]=dates.sort();
+    }
+    return row;
   });
-  const examEvents=(data.examEvents||[]).filter(x=>!hidden.has(x.id)).map(x=>fields(x,['id','school','grade','type','subject','start','end','tentative']));
-  return {students,classes,examEvents};
+  return {students,classes};
+}
+
+// Exchange scoped messages between two already signed-in windows. No shared cookie or database.
+let localSchedule='';
+function setScheduleFile(){
+  if(ONLINE||PUBLIC_DEMO||!personal||location.protocol!=='file:')return;
+  modal('设置本机课表链接',inp('本机课表文件地址','address',localSchedule,'file:///…/课表.html')+
+    muted('可选。在浏览器打开你信任的本地课表，复制地址到这里。留空会关闭互跳。只在本窗口有效。'),v=>{
+      if(!v.address){localSchedule='';return}
+      let u;
+      try{u=new URL(v.address)}catch{}
+      if(u?.protocol!=='file:'||u.host||u.search||u.hash||u.href===location.href||!u.pathname.endsWith('.html'))throw Error('请使用本机的 file:/// 文件地址。');
+      localSchedule=u.href;
+    });
+}
+function scheduleSite(){
+  if(PUBLIC_DEMO||!personal)return '';
+  if(!ONLINE)return location.protocol==='file:'?localSchedule:'';
+  const configured=document.querySelector('meta[name=lr-schedule]')?.content;
+  if(!configured)return '';
+  try{
+    const url=new URL(configured);
+    if(url.origin!==location.origin&&url.origin===configured&&
+        (url.protocol==='https:'||url.protocol==='http:'&&['localhost','127.0.0.1','[::1]'].includes(url.hostname)))return url.href;
+  }catch{}
+  return '';
+}
+function attendance(c,day){
+  if(c?.attendedDates?.includes(day))return '已登记上课';
+  if(c?.leaveDates?.includes(day))return '请假';
+  if(c?.skipDates?.includes(day))return '停排或调课';
+  return c&&isClassOnDate(c,day)?'已排课':'';
+}
+function attendanceCard(s){
+  if(!s.sourceId)return '';
+  const end=today(),start=dayPlus(end,-29);
+  const rows=state.classes.filter(c=>c.studentId===s.id);
+  const count=k=>rows.reduce((sum,c)=>sum+(c[k]||[]).filter(d=>d>=start&&d<=end).length,0);
+  const moved=rows.filter(c=>c.rescheduledFrom&&c.date>=start&&c.date<=end).length;
+  const summary='已登记上课 '+count('attendedDates')+' 次 · 请假 '+count('leaveDates')+' 次 · 调入 '+moved+' 次';
+  return card('近 30 天上课情况',line('<strong>'+e(summary)+'</strong>')+
+    muted('按上次关联时的课表记录统计。未登记的排课不计入已上课。')+
+    actions(btn('近期课次','slots','','small','date'),scheduleSite()?btn('查看剩余课次 ↗','toSchedule','student','small'):''),
+    btn('更新课表','link','','link','date'));
+}
+function scheduleTools(s,cls,n){
+  if(!scheduleSite())return '';
+  if(!s.sourceId)return actions(btn('关联课表学生','link','','small','date'),btn('在课表新建学生 ↗','toSchedule','studentDraft','link'));
+  return '<div class="lr-cross">'+actions(btn('查看剩余课次 ↗','toSchedule','student','small','date'),
+    cls?btn('课表中的这节课 ↗','toSchedule','lesson','small'):'',
+    cls&&n?btn('分享本节课内容','shareSummary','','link'):'')+'</div>';
+}
+function shareSummary(){
+  const s=student(),n=currentNote(),c=scheduled(ui.sid,ui.date,ui.cid);
+  if(!s?.sourceId||!c||!n||!scheduleSite())return;
+  const seed=lessonText([n.title,n.skill].filter(Boolean).join(' · '));
+  modal('分享本节课内容',line(chip(s.name),chip(ui.date+' '+c.startTime))+
+    area('将带到课表的课堂摘要','summary',seed,'例如，圆的切线证明与辅助线',4,'required')+
+    muted('仅发送这里的文字和本节课的编号、日期。在课表确认后才追加。作业、照片、批改与私密观察保留在学情里。'),v=>{
+      if(!v.summary||v.summary.length>500||lessonText(v.summary)!==v.summary)throw Error('请填写 500 字以内的上课内容，去掉费用和联系方式。');
+      openSchedule('summary',v.summary);
+    },'在课表核对 ↗');
+}
+function openSchedule(action,summary=''){
+  const addr=scheduleSite();
+  if(!addr)throw Error('暂未设置独立课表入口。可以用课表导出的学生与课次文件。');
+  const ticket=Array.from(crypto.getRandomValues(new Uint8Array(16)),v=>v.toString(16).padStart(2,'0')).join('');
+  const target=new URL(addr),local=target.protocol==='file:';
+  if(local)target.hash='fromStudy='+ticket;else target.searchParams.set('fromStudy',ticket);
+  const payload={action};
+  const s=student(),sourceSid=ui.sid;
+  if(action==='studentDraft'){
+    if(!s||s.sourceId||!confirm('将姓名、年级和学校带到课表的新建学生表单？需要在课表中确认保存。'))return;
+    payload.student={name:s.name,grade:s.grade||'',school:s.school||''};
+  }else if(action!=='roster'){
+    if(!s?.sourceId)throw Error('先在「课表联动」中关联这位学生。');
+    payload.sid=s.sourceId;
+    if(action!=='student'){
+      if(!scheduled(s.id,ui.date,ui.cid))throw Error('请先选择关联课次。');
+      payload.cid=ui.cid;payload.date=ui.date;
+      if(action==='summary')payload.summary=summary;
+    }
+  }
+  const child=window.open(target.href,'_blank');
+  if(!child)throw Error('请允许打开新窗口，或改用课表文件。');
+  dismiss();
+  let port;
+  const finish=()=>{window.removeEventListener('message',ready);clearTimeout(timer);port?.close()};
+  const timer=setTimeout(()=>{finish();showToast('未收到课表回应。请在两个站点分别登录后再试。')},180000);
+  function ready(ev){
+    if(ev.source!==child||(ev.origin!==target.origin&&!(local&&ev.origin==='file://'))||ev.data?.type!=='math-learning.ready.v1'||ev.data.ticket!==ticket||ev.ports?.length!==1)return;
+    window.removeEventListener('message',ready);
+    port=ev.ports[0];
+    port.onmessage=event=>{
+      finish();
+      const response=event.data;
+      if(response?.type!=='math-learning.reply.v1'||!personal)return;
+      if(response.result==='cancel')return showToast('课表未做更改');
+      if(response.result==='missing')return showToast('课表未找到对应学生或课次，请重新关联。');
+      if(response.result==='saved')return showToast('课表已更新本节课内容');
+      if(action==='roster'&&response.result==='roster'&&!editor){
+        try{previewLink(response.snapshot)}catch(err){fail(err)}
+      }
+      if(action==='studentDraft'&&response.result==='studentDraft'&&ui.sid===sourceSid)
+        showToast('请在课表保存后，回到课表联动核对并关联档案。');
+    };
+    port.postMessage({type:'math-learning.request.v1',payload});
+  }
+  window.addEventListener('message',ready);
 }
 
 // A timetable refresh never consumes learning records or attachments from the input.
@@ -2035,7 +2158,7 @@ function checkExams(exams){
     validExamDate(x.start)&&validExamDate(x.end)&&x.start<=x.end&&optionalText(x.grade)&&optionalText(x.subject)),'校历中存在无效的学校、考试或日期。');
 }
 function scheduleInput(raw){
-  requireSchedule(Array.isArray(raw?.students)&&Array.isArray(raw.classes)&&Array.isArray(raw.examEvents??[])&&Array.isArray(raw.hiddenExams??[]));
+  requireSchedule(Array.isArray(raw?.students)&&Array.isArray(raw.classes));
   let input;
   try{input=teachingSnapshot(raw)}catch{throw Error('课表内容不完整，请检查排课、请假和校历。')}
   requireSchedule(unique(input.students,s=>txt(s.name)&&s.name.trim()&&optionalText(s.grade)&&optionalText(s.school)),'学生编号重复或学生资料不完整。');
@@ -2043,15 +2166,20 @@ function scheduleInput(raw){
   requireSchedule(unique(input.classes,c=>ids.has(c.studentId)&&txt(c.subject)&&validClock(c.startTime)&&Number.isFinite(c.duration)&&c.duration>0&&c.duration<=1440&&
     optionalDate(c.date)&&optionalDate(c.startDate)&&optionalDate(c.endDate)&&(!c.startDate||!c.endDate||c.startDate<=c.endDate)&&
     (c.type==='once'?validExamDate(c.date):Number.isInteger(c.dayOfWeek)&&c.dayOfWeek>=1&&c.dayOfWeek<=7)&&
-    optionalText(c.notes)&&optionalText(c.mode)&&(!c.skipDates||c.skipDates.every(validExamDate))&&
+    [c.attendedDates,c.leaveDates].every(arr=>!arr||arr.every(validExamDate))&&optionalText(c.notes)&&optionalText(c.mode)&&(!c.skipDates||c.skipDates.every(validExamDate))&&
     Object.keys(c.lessonNotes||{}).every(validExamDate)&&
     (!c.rescheduledFrom||c.type==='once'&&safeId(c.rescheduledFrom.classId)&&validExamDate(c.rescheduledFrom.date))),
     '有课次的学生、日期、时间或编号无效。原有学情已保留。');
-  checkExams(input.examEvents);
+  input.examEvents=[];
   return input;
+}
+function ownExam(row){
+  const {id,school,grade,type,subject,start,end,tentative}=row;
+  return {id,school,grade,type,subject,start,end,tentative};
 }
 function restoreSnapshot(raw,legacy){
   const next=scheduleInput(raw),sources=new Set();
+  if(!legacy&&Array.isArray(raw.examEvents)){checkExams(raw.examEvents);next.examEvents=raw.examEvents.map(ownExam)}
   next.students.forEach((s,i)=>{
     const old=raw.students[i];
     const sourceId=legacy?s.id:old.sourceId;
@@ -2060,7 +2188,7 @@ function restoreSnapshot(raw,legacy){
       sources.add(sourceId);s.sourceId=sourceId;
       if(!legacy&&old.inactive===true)s.inactive=true;
       if(!legacy&&old.exams){
-        s.exams=teachingSnapshot({students:[],classes:[],examEvents:old.exams}).examEvents;
+        s.exams=old.exams.map(ownExam);
         checkExams(s.exams);
       }
     }
@@ -2130,13 +2258,12 @@ function prepareLink(input,selection={},focus=null){
     if(target.name&&s.name!==target.name)changes.renames.push(target.name+' → '+s.name);
     Object.assign(target,{sourceId:s.id,name:s.name,school:s.school||'',grade:s.grade||''});
     delete target.inactive;
-    if(single)target.exams=input.examEvents;
-    else delete target.exams;
+
     mapping.set(s.id,target.id);used.add(target.id);
   }
   if(!single){
-    for(const s of prior.values())if(!used.has(s.id)&&!s.inactive){s.inactive=true;delete s.exams;changes.inactive++}
-    next.examEvents=input.examEvents;
+    for(const s of prior.values())if(!used.has(s.id)&&!s.inactive){s.inactive=true;changes.inactive++}
+
   }
   next.classes=next.classes.filter(c=>!used.has(c.studentId)&&(single||!next.students.some(s=>s.id===c.studentId&&s.sourceId)));
   const incoming=input.classes.map(c=>({...c,studentId:mapping.get(c.studentId)}));
@@ -2151,20 +2278,19 @@ function prepareLink(input,selection={},focus=null){
   return {next,changes,selected:mapping.get(focus?.sid||input.students[0]?.id)};
 }
 
-// Only the timetable page provides course data. Nothing in the learning store is sent back.
+// Review incoming class data before binding it to a learning record.
 function linkPanel(){
   const live=state.students.filter(s=>s.sourceId&&!s.inactive).length;
   const stamp=state.updatedAt?new Date(state.updatedAt).toLocaleString('zh-CN',{hour12:false}):'';
   const info=PUBLIC_DEMO?'<div class="lr-call"><strong>示例课表</strong>'+muted('从下方课次进入对应的学生。正课与晚自习分开。')+'</div>'+
-    (demoCanMove()?actions(btn('模拟调课 · 小禾今天的数学课改到明天','demoMove','','solid','date')):muted('可通过「重置演示」恢复初始课表。')):ONLINE?
-    '<div class="lr-call"><strong>'+(stamp?'已关联 '+live+' 位学生':'从同一个账号读取课表')+'</strong>'+
-    muted((stamp?'上次读取于 '+stamp+'。':'')+'读取最近已同步的课表，预览并确认。排课有变化时请再次更新。不会获取收费和联系方式。')+'</div>'+
-    actions(btn('读取我的课表','scheduleCloud','','solid','date'),btn('导入课表 JSON','linkFile'),
-    '<input hidden type="file" id="lrLinkFile" accept=".json,application/json">',stamp?btn('解除关联','unlink','','link danger'):''):personal?'<div class="lr-call"><strong>'+(stamp?'已关联 '+live+' 位学生':'还没有关联课表')+'</strong>'+
-    muted(stamp?'最近一次读取于 '+stamp+'。调课后，重新从那位学生的课表打开，或在这里更新整份课表。':'在本地「我的课表」里点课程的「管理 → 打开数学学情」，就能直接进入这节课。')+'</div>'+
-    actions(btn(stamp?'更新整份课表':'选择课表 JSON','linkFile','','solid','date'),
-      '<input hidden type="file" id="lrLinkFile" accept=".json,application/json">',stamp?btn('解除关联','unlink','','link danger'):'')+
-    muted('也可以用旧版或内测站的「设置 → 数据管理 → 导出数据」。只读取名单、学校、年级、排课、课次备注和考试。学情不会写回课表。')
+    (demoCanMove()?actions(btn('模拟调课 · 小禾今天的数学课改到明天','demoMove','','solid','date')):muted('可通过「重置演示」恢复初始课表。')):personal?
+    '<div class="lr-call"><strong>'+(stamp?'已关联 '+live+' 位学生':'按需关联课表')+'</strong>'+
+    muted((stamp?'上次更新于 '+stamp+'。':'')+'只读取姓名、年级、学校以及上课时间、内容和出勤。课表调整后可再次更新。')+'</div>'+
+    actions(scheduleSite()?btn('打开课表核对名单 ↗','scheduleCloud','','solid','date'):'',
+      btn('选择课表文件','linkFile','','','date'),'<input hidden type="file" id="lrLinkFile" accept=".json,application/json">',
+      !ONLINE&&location.protocol==='file:'?btn('设置本机课表链接','scheduleFile','','link'):'',
+      stamp?btn('解除关联','unlink','','link danger'):'')+
+    muted('学生按编号关联。同名档案需手动核对。费用、联系方式和课包留在课表中。')
     :'<div class="lr-call"><strong>正在使用虚构样例</strong>'+muted('可以点下方课次体验联动。真实名单在个人空间中单独保存。')+'</div>'+actions(btn('切到个人空间并关联','personalLink','','solid','date'));
   const courses=[];
   for(let n=0;n<14&&courses.length<18;n++){
@@ -2177,10 +2303,10 @@ function linkPanel(){
   modal('课表联动',info+'<h4>未来两周'+(courses.length>=18?' · 最近 18 节':'')+'</h4>'+(courses.length?'<div class="lr-list lr-roll">'+courses.slice(0,18).join('')+'</div>':muted('暂无课次。可以在本次课选择日期，自主记录。')));
 }
 function unlink(){
-  if(!personal||!confirm('解除全部课表关联并移除本地排课、课次备注和校历？学生、学情、作业和附件将保留。“下次课”将等待重新排课。原课表不变。'))return;
+  if(!personal||!confirm('解除全部课表关联并移除本地排课和课次备注？学生、学情、作业和附件将保留。“下次课”将等待重新排课。原课表不变。'))return;
   const next=structuredClone(state);
-  next.classes=[];next.examEvents=[];delete next.updatedAt;
-  for(const s of next.students){delete s.sourceId;delete s.exams;delete s.inactive}
+  next.classes=[];delete next.updatedAt;
+  for(const s of next.students){delete s.sourceId;delete s.inactive}
   followMoves(state,next);
   persist(next);state=next;dismiss();
   if(student())context(ui.sid,today());
@@ -2218,12 +2344,12 @@ function previewLink(raw,focus=null){
     const select=data=>JSON.stringify([data.students.find(s=>s.id===selected),data.classes.filter(c=>c.studentId===selected)]);
     if(select(state)===select(next)){dismiss();open(selected);return}
   }
-  const details=lesson?formatDate(focus.date)+'　'+lesson.startTime+' · '+scheduleSubject(lesson):input.classes.length+' 条排课 · '+input.examEvents.length+' 条考试';
+  const details=lesson?formatDate(focus.date)+'　'+lesson.startTime+' · '+scheduleSubject(lesson):input.classes.length+' 条排课';
   const warnings=[changes.inactive?'停排 '+changes.inactive+' 人，保留历史学情。':'',
     changes.moved?'有 '+changes.moved+' 条课堂记录或作业会跟随调课。':'',
     changes.renames.length?'编号相同，姓名有变化，请核对是否为同一人。\n'+changes.renames.join('、'):''].filter(Boolean);
   const message='<div class="lr-call"><strong>'+e(summary)+'</strong>'+muted(details)+'</div>'+
-    muted(single?'只更新这位学生的资料、排课、课次备注和考试。其他学生不受影响。':'按课表编号更新 '+(input.students.length-changes.added)+' 人，待关联 '+changes.added+' 人。整表中缺少的学生会标为停排。')+
+    muted(single?'只更新这位学生的资料、排课、上课内容及上课情况。其他学生不受影响。':'按课表编号更新 '+(input.students.length-changes.added)+' 人，待关联 '+changes.added+' 人。整表中缺少的学生会标为停排。')+
     (!single&&input.students.length?fold('核对名单与排课',input.students.map(s=>muted([s.name,s.grade,s.school,input.classes.filter(c=>c.studentId===s.id).length+' 条排课'].filter(Boolean).join(' · '))).join('')):'')+
     (warnings.length?'<div class="lr-notice">'+e(warnings.join(' '))+'</div>':'')+
     (bindings?'<h4>与已有档案对应</h4>'+muted('同名也会默认新建。要沿用本地学情，请为相应的学生选择已有档案。姓名、学校和年级将采用课表中的资料。')+'<div class="lr-sync-map">'+bindings+'</div>':'')+
@@ -2231,14 +2357,14 @@ function previewLink(raw,focus=null){
   modal(single?'从课表进入':'核对课表更新',message,form=>{
     const result=prepareLink(input,form,focus);
     persist(result.next);state=result.next;
-    try{localStorage.setItem(modeKey,'mine')}catch{}
+    if(!ONLINE)try{localStorage.setItem(modeKey,'mine')}catch{}
     dismiss();open(single?result.selected:student()?.id||result.selected);
     showToast('已更新 '+input.students.length+' 位学生的排课');
   },lesson?'关联并进入本次课':single?'关联并查看学情':'确认更新');
 }
 function receiveLink(ticket){
   const unavailable=()=>showToast('未收到课次。可在「课表联动」选择课表 JSON。');
-  if(!window.opener||!window.MessageChannel)return unavailable();
+  if(!window.opener||!window.MessageChannel||(ONLINE&&!scheduleSite()))return unavailable();
   const channel=new MessageChannel();
   const timeout=setTimeout(()=>{channel.port1.close();unavailable()},10000);
   channel.port1.onmessage=ev=>{
@@ -2249,7 +2375,7 @@ function receiveLink(ticket){
   };
   // On file: the origin is opaque. Only a fresh ticket and a reply port travel via postMessage.
   try{
-    window.opener.postMessage({type:'math-schedule.ready.v1',ticket},location.protocol==='file:'?'*':location.origin,[channel.port2]);
+    window.opener.postMessage({type:'math-schedule.ready.v1',ticket},location.protocol==='file:'?'*':ONLINE?new URL(scheduleSite()).origin:location.origin,[channel.port2]);
     window.opener=null;
   }catch{clearTimeout(timeout);channel.port1.close();unavailable()}
 }
@@ -2259,11 +2385,17 @@ function recentSlots(){
   const sid=ui.sid,list=[];
   for(let n=-7;n<14;n++){
     const date=dayPlus(ui.date,n);
-    for(const c of onDay(sid,date)){
+    const occurrences=state.classes.filter(c=>c.studentId===sid&&(isClassOnDate(c,date)||c.leaveDates?.includes(date)||c.skipDates?.includes(date))).sort((a,b)=>a.startTime.localeCompare(b.startTime));
+    for(const c of occurrences){
+      const label=attendance(c,date);
+      if(!isClassOnDate(c,date)){
+        list.push('<div class="lr-row"><div><strong>'+e(labelDay(date)+'　'+c.startTime)+'</strong><p>'+e(scheduleSubject(c))+'</p></div>'+chip(label)+'</div>');
+        continue;
+      }
       const taken=notes(sid).some(x=>x.kind==='课堂'&&forSlot(x,c.id,date));
       const current=date===ui.date&&ui.cid===c.id;
       list.push('<div class="lr-row"><div><strong>'+e(labelDay(date)+'　'+c.startTime+'–'+getEndTime(c.startTime,c.duration))+'</strong>'+
-        '<p>'+e(scheduleSubject(c))+' '+(taken?chip('已记录','solo'):'')+'</p></div>'+
+        '<p>'+e(scheduleSubject(c))+' '+chip(label)+(c.rescheduledFrom?chip('调入'):'')+(taken?chip('有学情记录','solo'):'')+'</p></div>'+
         btn(current?'本节课':'打开','showSlot',slotKey(sid,date,c.id),current?'small on':'small','right')+'</div>');
     }
   }
@@ -2325,8 +2457,8 @@ function removeStudent(id){
 }
 function welcome(){
   if(ONLINE)return '<div class="lr lr-entry lr-stack" id="lrRoot"><section class="lr-lead"><div><div class="lr-eyebrow">'+icon('lesson')+'我的学情</div>'+
-    '<h2>先选择一位学生</h2><p>读取账号中已同步的课表，确认学生名单。也可以直接建档，再拍板书或收作业。</p>'+
-    actions(btn('读取我的课表','scheduleCloud','','light','date'),btn('添加学生','student','','wash','add'))+'</div>'+cubeArt()+'</section>'+
+    '<h2>从一位学生开始</h2><p>拍下板书和作业，记下学生独立完成的步骤，安排下一次复测。</p>'+
+    actions(btn('添加学生','student','','light','add'),btn('关联课表','link','','wash','date'))+'</div>'+cubeArt()+'</section>'+
     card('已有学情？',muted('用这个账号在其他设备打开，即可继续编辑。原先离线使用的学情，可从完整备份恢复。')+actions(btn('账号与备份','manage')))+'</div>';
   return '<div class="lr lr-entry lr-stack" id="lrRoot"><section class="lr-lead"><div><div class="lr-eyebrow">'+icon('lesson')+'我的学情</div>'+
     '<h2>从一位学生开始</h2><p>先记下学生独立做到哪一步，下次上课就能接着复测。也可以直接用课表里的学生和课次。</p>'+

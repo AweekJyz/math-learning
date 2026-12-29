@@ -11,3 +11,10 @@ dist/
 单人学情_*.json
 学情样例_*.json
 课表数据_*.json
+
+runtime/
+.env
+.env.*
+!.env.example
+*.token
+*.sqlite-*

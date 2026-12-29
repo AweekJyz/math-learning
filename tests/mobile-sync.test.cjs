@@ -14,17 +14,15 @@ async function until(fn,msg){
   assert.fail(msg());
 }
 async function host(t){
-  const {openLearningStore,serveLearning}=await import('../dist/learning.mjs');
+  const {openLearningStore,serveLearning}=await import('../server/learning.mjs');
   const temp=fs.mkdtempSync(path.join(os.tmpdir(),'math-sync-'));
   const store=openLearningStore(path.join(temp,'learning.sqlite'));
   t.after(()=>{store.close();fs.rmSync(temp,{recursive:true,force:true})});
-  const db={findSession:token=>token&&({id:token,sync_enabled:token!=='guest'}),
-    syncLatest:()=>({revision:4}),syncSnapshot:()=>({data:{students:[{id:'s1',name:'测试甲',phone:'secret'}],
-      classes:[],packages:[{fee:123}],examEvents:[]}})};
+  const db={findSession:token=>token&&({id:token})};
   // Exercise the actual API with in-process streams. No external network or real account.
   const call=async(route,{method='GET',headers={},body,token='owner',source=origin}={})=>{
     const parts=body?[body instanceof Blob?Buffer.from(await body.arrayBuffer()):Buffer.from(body)]:[];
-    const req=Readable.from(parts);req.method=method;req.headers={origin:source,'x-pilot-account':token};
+    const req=Readable.from(parts);req.method=method;req.headers={origin:source,'x-learning-account':token};
     for(const [name,value] of Object.entries(headers))req.headers[name.toLowerCase()]=value;
     let response;
     const res={statusCode:200,headers:{},setHeader(k,v){this.headers[k]=String(v)},writeHead(s,h){this.statusCode=s;Object.assign(this.headers,h)},
@@ -35,15 +33,13 @@ async function host(t){
   const save=(data,revision=0)=>call('/api/learning',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({data,revision})});
   return {store,call,save};
 }
-test('仅本人能读取自己的记录和原件，课表投影无联系方式及收费',async t=>{
+test('学情账号彼此隔离，服务器不提供课表接口',async t=>{
   const {call,save,store}=await host(t),api='/api/learning',f=api+'/files/test1';
   assert.equal((await call(api,{token:''})).status,401);
-  assert.equal((await call(api,{token:'guest'})).status,403);
-  assert.equal((await call(api,{headers:{'X-Pilot-Account':'wrong'}})).status,403);
+  assert.equal((await call(api,{token:'guest'})).status,200);
+  assert.equal((await call(api,{headers:{'X-Learning-Account':'wrong'}})).status,403);
   assert.equal((await call(api,{source:'https://untrusted.example'})).status,403);
-  const mapped=await (await call(api+'/schedule')).json();
-  assert.deepEqual(mapped.data.students,[{id:'s1',name:'测试甲'}]);
-  assert.equal(mapped.data.packages,undefined);
+  assert.equal((await call(api+'/schedule')).status,404);
   const sheet=empty();
   sheet.students.push({id:'s1',name:'测试甲'});
   sheet.learning.notes.push({id:'n1',sid:'s1',date:'2026-12-29',kind:'课堂',title:'板书',
@@ -61,13 +57,16 @@ test('仅本人能读取自己的记录和原件，课表投影无联系方式�
   assert.equal(store.current('owner').data.learning.notes.length,1);
   assert.deepEqual(Buffer.from(await (await call(f)).arrayBuffer()),png);
   assert.equal((await save({...sheet,packages:[]},1)).status,400);
+  assert.equal((await save({...sheet,students:[{...sheet.students[0],balance:10}]},1)).status,400);
+  assert.equal((await save({...sheet,classes:[{id:'c',studentId:'s1',price:100}]},1)).status,400);
+  assert.equal((await save({...sheet,classes:[{id:'c',studentId:'s1',rescheduledFrom:{classId:'c0',date:'2026-12-17',paid:true}}]},1)).status,400);
 });
-function device(t,call,demo=false){
+function device(t,call,demo=false,peer=''){
   const file=demo?'docs/index.html':'dist/public/learning.html';
-  const source=fs.readFileSync(path.join(root,file),'utf8').replace('__LR_OWNER__','owner').replace('__LR_ACCOUNT__','模拟老师');
+  const source=fs.readFileSync(path.join(root,file),'utf8').replace('__LR_OWNER__','owner').replace('__LR_ACCOUNT__','模拟老师').replace('__LR_SCHEDULE__',peer);
   const errors=[],cc=new VirtualConsole();
   cc.on('jsdomError',e=>errors.push(e.cause?.stack||e.message));
-  const dom=new JSDOM(source,{url:demo?'https://example.github.io/math-learning/#schedule='+'1'.repeat(32):origin+'/learning',
+  const dom=new JSDOM(source,{url:demo?'https://example.github.io/math-learning/#schedule='+'1'.repeat(32):origin+'/',
     virtualConsole:cc,runScripts:'dangerously',pretendToBeVisual:true,beforeParse(w){
       Object.assign(w,{fetch:call,structuredClone,File,Blob,scrollTo(){},alert:m=>errors.push(m),confirm:()=>true});
       Object.assign(w.URL,{createObjectURL(){return 'blob:fixture'},revokeObjectURL(){}});
@@ -124,7 +123,7 @@ test('公开演示隔离私人存储和登录接口，可以模拟调课、重�
   a.click('reset');await next();assert.ok(a.el('#lrSlot').value!=='demo-rescheduled');
 });
 
-test('从账号读取排课要先确认，第一次上传失败可重试，换设备补交保留首次日期及附件',async t=>{
+test('独立导入课次要先确认，第一次上传失败可重试，换设备补交保留首次日期及附件',async t=>{
   const {call,store}=await host(t);
   let failFirst=true;
   const phone=device(t,async (path,opt)=>{
@@ -134,8 +133,13 @@ test('从账号读取排课要先确认，第一次上传失败可重试，换�
     }
     return call(path,opt);
   });
-  await phone.wait(()=>phone.el('[data-l=scheduleCloud]'));
-  phone.click('scheduleCloud');
+  await phone.wait(()=>phone.el('[data-l=student]'));
+  phone.click('link');
+  assert.equal(phone.el('[data-l=scheduleCloud]'),null);
+  const input=phone.el('#lrLinkFile');
+  const transfer={students:[{id:'s1',name:'测试甲',phone:'secret'}],classes:[],packages:[{fee:123}]};
+  Object.defineProperty(input,'files',{value:[{text:async()=>JSON.stringify(transfer)}]});
+  input.dispatchEvent(new phone.w.Event('change',{bubbles:true}));
   await phone.wait(()=>phone.el('#lrDialog button[type=submit]'));
   assert.equal(store.current('owner').revision,0);
   phone.submit();
@@ -179,4 +183,31 @@ test('重新登录成功后即使服务器版本未变化，也能恢复同步',
   phone.click('refreshCloud');await phone.wait(()=>phone.el('#lrCloudStatus').textContent.includes('已同步'));
   phone.click('student');phone.el('input[name=name]').value='示例乙';phone.submit();
   await phone.wait(()=>store.current('owner').revision===1);
+});
+test('跳回课表查看剩余课次时只给配置好的窗口发学生编号，链接里没有学生资料',async t=>{
+  const {call,save,store}=await host(t),data=empty();
+  data.students=[{id:'internal',sourceId:'student-on-plan',name:'模拟学生'}];
+  data.learning.profiles=[{sid:'internal',notes:'保密观察'}];
+  assert.equal((await save(data)).status,200);
+  const peer='https://plan.example';
+  const {el,w,click,wait}=device(t,call,false,peer);
+  await wait(()=>el('[data-l=toSchedule]'));
+  const child={},sent=[];let url;
+  w.open=addr=>{url=new URL(addr);return child};
+  click('toSchedule','student');
+  assert.equal(url.origin,peer);
+  assert.match(url.search,/^\?fromStudy=[a-f0-9]{32}$/);
+  assert.equal(url.hash,'');
+  const ticket=url.searchParams.get('fromStudy');
+  function ready(origin,source,n){
+    const ev=new w.Event('message');
+    Object.assign(ev,{origin,source,data:{type:'math-learning.ready.v1',ticket:n},
+      ports:[{postMessage:m=>sent.push(structuredClone(m)),close(){}}]});
+    w.dispatchEvent(ev);
+  }
+  ready('https://untrusted.example',child,ticket);ready(peer,{},ticket);ready(peer,child,'wrong');
+  assert.equal(sent.length,0);
+  ready(peer,child,ticket);ready(peer,child,ticket);
+  assert.deepEqual(sent,[{type:'math-learning.request.v1',payload:{action:'student',sid:'student-on-plan'}}]);
+  assert.equal(store.current('owner').revision,1);
 });

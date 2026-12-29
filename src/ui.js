@@ -138,11 +138,12 @@ function lessonPage(){
     actions(active?btn('记录复测','retest',active.entry.id,'light','check'):btn('记本节课','lesson','','light','edit'),btn('选练习','recommend',active?.entry.id||'','wash','bank'))+
     '</div>'+cubeArt()+'</section>';
   const log=card('课堂记录',
-    (cls&&courseNote(cls,ui.date)?'<div class="lr-call"><strong>原课表备注</strong><p class="lr-text">'+e(courseNote(cls,ui.date))+'</p></div>':'')+
+    scheduleTools(s,cls,n)+
+    (cls&&courseNote(cls,ui.date)?'<div class="lr-call"><strong>课表上课内容</strong><p class="lr-text">'+e(courseNote(cls,ui.date))+'</p></div>':'')+
     (n?noteItem(n):'<div class="lr-start"><h4>他自己做到了哪一步？</h4>'+muted('补一句观察，或先留下板书照片。当天其他课次单独记录。')+actions(btn('记本节课','lesson','','solid','edit'),btn('添加板书','board','','','camera'))+'</div>')+
     sorted.filter(x=>x!==n&&forSlot(x,ui.cid,ui.date)).map(noteItem).join('')+
     (n?actions(btn('加板书','board','','','camera'),btn('配练习','recommend',n.id),btn('布置作业','assign')):''),
-    '<span class="lr-detail">'+e(subject)+'</span>');
+    '<span class="lr-detail">'+e([subject,attendance(cls,ui.date)].filter(Boolean).join(' · '))+'</span>');
   const hist=card('上次表现',line(detail?status(detail.result):'', '<small>'+e(detail?(detail.checks.length?'复测 · ':'')+shortDate(detail.date):last?shortDate(last.date):'')+'</small>')+
     '<p class="lr-text">'+e(prev)+'</p>'+(detail?btn('查看原记录',detail.type==='note'?'note':'task',detail.parent.id,'link'):last?btn('看课堂记录','note',last.id,'link'):''),
     btn('学情档案','page','stats','link'));

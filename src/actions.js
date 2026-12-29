@@ -1,6 +1,6 @@
 function guide(){
   if(PUBLIC_DEMO)return demoGuide();
-  if(ONLINE)return modal('手机使用指南',muted('从「课表联动」读取账号中最近一次同步的课表，核对后关联。以后调课可再次更新。')+
+  if(ONLINE)return modal('手机使用指南',muted('直接添加学生，或在「课表联动」从独立课表选择名单和课次。两边分别登录。')+
     muted('选择学生后点「拍板书」或「收作业」，用后置相机拍照或从相册多选。可继续加图、圈出错题，最后保存。')+
     muted('顶部显示「已同步」后，电脑和手机可以继续编辑。两端同时修改同一条时请先备份，再核对两个版本。')+actions(btn('账号与备份','manage'),btn('课表联动','link')));
   modal('先用两位同学试一次',
@@ -87,8 +87,11 @@ async function click(evt){
     if(ONLINE&&k==='reset')return;
     if(k==='demoMove'&&PUBLIC_DEMO)demoMove();
     else if(k==='capture')capture(a);
+    else if(k==='toSchedule'||k==='scheduleCloud')openSchedule(a||'roster');
+    else if(k==='scheduleFile')setScheduleFile();
+    else if(k==='shareSummary')shareSummary();
     else if(k==='album')$('#lrAlbum').click();
-    else if(ONLINE&&['scheduleCloud','refreshCloud','useRemote','remoteExport','backSchedule','cloudLogout'].includes(k))await onlineAction(k);
+    else if(ONLINE&&['refreshCloud','useRemote','remoteExport','cloudLogout'].includes(k))await onlineAction(k);
     else if(k==='manage')manage();
     else if(k==='agenda')openAgenda();
     else if(k==='openAgenda'){

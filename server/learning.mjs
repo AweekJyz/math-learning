@@ -1,6 +1,6 @@
-// Private learning data lives beside the host's account database, never in the web root.
+// Only the learning service can access this store.
 import { DatabaseSync } from 'node:sqlite';
-import { teachingSnapshot } from './learning-projection.mjs';
+
 
 const MiB = 1024 * 1024;
 const limit = 20 * MiB;
@@ -15,7 +15,16 @@ const distinct = rows => Array.isArray(rows) && rows.every(r=>plain(r)&&id(r.id)
 const revision = n => Number.isSafeInteger(n) && n>=0;
 function checkSnapshot(data) {
   if(!plain(data)||!safe(data)||Object.keys(data).some(k=>!['students','classes','examEvents','learning','updatedAt'].includes(k))) return null;
+  const allowed=(v,keys)=>plain(v)&&Object.keys(v).every(k=>keys.includes(k));
+  const studentFields=['id','name','grade','school','sourceId','inactive','exams'];
+  const classFields=['id','studentId','subject','type','mode','isTrial','date','dayOfWeek','startDate','endDate','startTime','duration','notes','lessonNotes','skipDates','rescheduledFrom','attendedDates','leaveDates'];
   const b=data.learning;
+  if(!Array.isArray(data.students)||!Array.isArray(data.classes)||
+    data.students.some(s=>!allowed(s,studentFields))||
+    data.classes.some(c=>!allowed(c,classFields)||['skipDates','attendedDates','leaveDates'].some(k=>
+      c[k]!=null&&(!Array.isArray(c[k])||c[k].some(d=>typeof d!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(d))))||
+      (c.rescheduledFrom!=null&&!allowed(c.rescheduledFrom,['classId','date']))||
+      (c.lessonNotes!=null&&(!plain(c.lessonNotes)||Object.entries(c.lessonNotes).some(([d,v])=>!/^\d{4}-\d{2}-\d{2}$/.test(d)||typeof v!=='string')))))return null;
   if(!plain(b)||b.version!==1||![data.students,data.classes,data.examEvents,b.notes,b.tasks,b.questions].every(distinct)||
     ![b.drafts,b.profiles,b.schools].every(Array.isArray)) return null;
   const roster=new Set(data.students.map(s=>s.id));
@@ -139,16 +148,10 @@ export async function serveLearning(req,res,{db,store,origin,url,token}){
   const user=db.findSession(token,Date.now());
   if(!user)return reply(401,{error:'unauthorized'});
   const owner=user.id;
-  if(!user.sync_enabled||req.headers['x-pilot-account']!==owner||
+  if(req.headers['x-learning-account']!==owner||
     (req.headers['sec-fetch-site']&&req.headers['sec-fetch-site']!=='same-origin')||
     ((!get||req.headers.origin!==undefined)&&req.headers.origin!==origin))return reply(403,{error:'forbidden'});
   const path=url.pathname;
-  if(path==='/api/learning/schedule'&&get){
-    const rev=db.syncLatest(owner).revision;
-    if(!rev)return reply(200,{revision:0,data:null});
-    const row=db.syncSnapshot(owner,rev);
-    return reply(200,{revision:rev,updatedAt:row.updatedAt,data:teachingSnapshot(row.data)});
-  }
   const fid=/^\/api\/learning\/files\/([A-Za-z0-9_-]{1,100})$/.exec(path)?.[1];
   if(!fid&&path!=='/api/learning')return reply(404,{error:'not_found'});
   if(get&&fid){
@@ -170,7 +173,7 @@ export async function serveLearning(req,res,{db,store,origin,url,token}){
   if(!buf)return reply(413,{error:'too_large'});
   const current=db.findSession(token,Date.now());
   if(!current)return reply(401,{error:'unauthorized'});
-  if(!current.sync_enabled||current.id!==owner)return reply(403,{error:'forbidden'});
+  if(current.id!==owner)return reply(403,{error:'forbidden'});
   if(fid){
     if(!imageOrPdf(mime,buf))return reply(415,{error:'bad_type'});
     const status=store.putFile(owner,fid,mime,buf);
